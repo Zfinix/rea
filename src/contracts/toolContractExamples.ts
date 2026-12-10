@@ -27,6 +27,9 @@ export const TOOL_EXAMPLE_OVERRIDES: Readonly<
     declarations: "struct session { int id; struct session *next; };",
   },
   set_code_type: { address: "0x1000", type: "data" },
+  define_c_type: {
+    declaration: "struct header { int magic; short version; };",
+  },
   inspect_native_instruction: { address: "0x1000" },
   resolve_native_call_targets: { address: "0x1000" },
   read_function_instructions: { procedure: "main" },

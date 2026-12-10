@@ -690,6 +690,48 @@ it("routes listing code-type changes to Ghidra with readback", async () => {
   }
 });
 
+it("routes C type declarations to Ghidra and places them when an address is given", async () => {
+  const requests: { operation: string; input: unknown }[] = [];
+  let output: unknown = null;
+  const harness = await connectGhidraMcp(
+    "ghidra-c-type",
+    (operation, input) => {
+      requests.push({ operation, input });
+      return Promise.resolve(ok(jsonValueSchema.parse(output)));
+    },
+  );
+  try {
+    const declaration = "struct header { int magic; short version; };";
+    output = { name: "header", size: 8, address: null, unit: null };
+    const added = await harness.mcp.callTool({
+      name: "define_c_type",
+      arguments: { declaration },
+    });
+    expect(added.isError).not.toBe(true);
+    output = { name: "header", size: 8, address: "0x1010", unit: "header" };
+    const placed = await harness.mcp.callTool({
+      name: "define_c_type",
+      arguments: { declaration, address: "0x1010" },
+    });
+    expect(placed.isError).not.toBe(true);
+    expect(placed.structuredContent).toMatchObject({
+      normalized_result: output,
+    });
+    expect(requests).toEqual([
+      {
+        operation: "define_c_type",
+        input: { document: null, declaration, address: null },
+      },
+      {
+        operation: "define_c_type",
+        input: { document: null, declaration, address: "0x1010" },
+      },
+    ]);
+  } finally {
+    await harness.close();
+  }
+});
+
 describe("Ghidra MCP evidence parity", () => {
   it("preserves provider evidence, composed parity, and capability routing", async () => {
     const harness = await connectGhidraMcp("ghidra-parity");

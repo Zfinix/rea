@@ -31,6 +31,7 @@ const MUTATING_METHODS = [
   "annotate_native_function",
   "define_native_data_types",
   "set_code_type",
+  "define_c_type",
   "set_address_name",
   "set_addresses_names",
 ];
@@ -60,6 +61,7 @@ export const FAKE_GHIDRA_CAPABILITIES = Object.freeze([
   "annotate_native_function",
   "define_native_data_types",
   "set_code_type",
+  "define_c_type",
   "inspect_native_data_type",
   "inspect_native_instruction",
   "resolve_native_call_targets",

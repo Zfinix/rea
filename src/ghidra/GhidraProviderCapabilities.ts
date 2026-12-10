@@ -212,6 +212,14 @@ export const ghidraOperationLimitations = (
           ? "Metadata edits invalidate immutable analysis snapshots. Normal close saves edits to the owned checkpoint; cancellation or process failure can lose edits after the last successful save."
           : "Metadata edits invalidate immutable analysis snapshots and are discarded on close; this is not a saved Ghidra project.",
       ];
+    case "define_c_type":
+      return [
+        "The declaration is parsed by Ghidra's C parser against the program's data types and replaces a type of the same name. With an address, the containing units are cleared for the type's length and data of the type is defined there.",
+        "Each change runs in one transaction that rolls back on failure.",
+        source === "owned-checkpoint"
+          ? "Metadata edits invalidate immutable analysis snapshots. Normal close saves edits to the owned checkpoint; cancellation or process failure can lose edits after the last successful save."
+          : "Metadata edits invalidate immutable analysis snapshots and are discarded on close; this is not a saved Ghidra project.",
+      ];
     case "set_address_name":
     case "set_addresses_names":
       return [

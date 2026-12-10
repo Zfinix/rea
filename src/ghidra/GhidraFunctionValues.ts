@@ -24,6 +24,10 @@ import {
   nativeCodeTypeSchema,
 } from "../domain/native/nativeCodeType.js";
 import {
+  nativeCDeclarationSchema,
+  nativeCTypeResultSchema,
+} from "../domain/native/nativeCType.js";
+import {
   nativeInstructionSchema,
   nativeCallTargetsSchema,
 } from "../domain/native/nativeInstruction.js";
@@ -91,6 +95,13 @@ const inputSchemas = {
       document,
       address: ghidraInputAddressSchema,
       type: nativeCodeTypeSchema,
+    })
+    .strict(),
+  define_c_type: z
+    .object({
+      document,
+      declaration: nativeCDeclarationSchema,
+      address: ghidraInputAddressSchema.nullable().default(null),
     })
     .strict(),
   inspect_native_data_type: z
@@ -397,6 +408,9 @@ const resultSchemas = {
   set_code_type: nativeCodeTypeResultSchema.extend({
     address: nativeAddressObservationSchema,
     function: nativeAddressObservationSchema.nullable(),
+  }),
+  define_c_type: nativeCTypeResultSchema.extend({
+    address: nativeAddressObservationSchema.nullable(),
   }),
   inspect_native_data_type: nativeDataTypeSchema,
   resolve_native_call_targets: nativeCallTargetsSchema,

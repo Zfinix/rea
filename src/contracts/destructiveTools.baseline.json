@@ -12,6 +12,7 @@
   "close_gdb_session",
   "close_rizin_debug_session",
   "cutter_command",
+  "define_c_type",
   "execute_rizin_command",
   "export_build_environment",
   "export_evidence_bundle",

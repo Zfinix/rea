@@ -206,7 +206,8 @@ const handleRequest = (socket, server, request, state) => {
     if (
       request.method === "annotate_native_function" ||
       request.method === "define_native_data_types" ||
-      request.method === "set_code_type"
+      request.method === "set_code_type" ||
+      request.method === "define_c_type"
     ) {
       if (state.mode === "checkpoint_hang_edit") return;
       state.checkpointDirty = true;

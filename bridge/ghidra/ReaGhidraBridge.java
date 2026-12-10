@@ -208,6 +208,7 @@ public final class ReaGhidraBridge extends HeadlessScript {
         "annotate_native_function",
         "define_native_data_types",
         "set_code_type",
+        "define_c_type",
         "set_address_name",
         "set_addresses_names",
         "inspect_native_load_image",
@@ -783,6 +784,7 @@ public final class ReaGhidraBridge extends HeadlessScript {
             case "annotate_native_function" -> annotateNativeFunction(request.params);
             case "define_native_data_types" -> defineNativeDataTypes(request.params);
             case "set_code_type" -> setCodeType(request.params);
+            case "define_c_type" -> defineCType(request.params);
             default -> throw new RequestFailure(
                 "method_unavailable",
                 "Bridge method is unavailable"
@@ -793,7 +795,7 @@ public final class ReaGhidraBridge extends HeadlessScript {
     private static boolean isMutatingOperation(String method) {
         return method.equals("annotate_native_function") || method.equals("define_native_data_types") ||
             method.equals("set_address_name") || method.equals("set_addresses_names") ||
-            method.equals("set_code_type");
+            method.equals("set_code_type") || method.equals("define_c_type");
     }
 
     /** Internal lifecycle request: the destination is inside this owned runtime. */
@@ -2569,6 +2571,57 @@ public final class ReaGhidraBridge extends HeadlessScript {
         }
         clearSpan(address, length + 1);
         currentProgram.getListing().createData(address, TerminatedStringDataType.dataType, length + 1);
+    }
+
+    /** Parses one C declaration into the program's types, replacing a same-named type, and defines it at an address when one is given. */
+    private JsonObject defineCType(JsonObject params) throws Exception {
+        boolean placed = params.has("address") && !params.get("address").isJsonNull();
+        requireKeys(params, Set.of("document", "declaration", "address"));
+        requireDocument(params);
+        String declaration = requireString(params, "declaration");
+        Address address = placed ? requireAddress(params, "address") : null;
+        if (address != null && !currentProgram.getMemory().contains(address))
+            throw new RequestFailure("invalid_request", "Address is not mapped: " + canonicalAddress(address));
+        DataTypeManager types = currentProgram.getDataTypeManager();
+        int transaction = currentProgram.startTransaction("REA C type");
+        boolean commit = false;
+        try {
+            DataType parsed;
+            try {
+                parsed = new CParser(types).parse(declaration.trim().endsWith(";") ? declaration : declaration + ";");
+            }
+            catch (Exception exception) {
+                throw new RequestFailure("invalid_request", "Could not read that C: " + safeMessage(exception));
+            }
+            catch (Error error) {
+                throw new RequestFailure("invalid_request", "Could not read that C: " + String.valueOf(error.getMessage()));
+            }
+            if (parsed == null)
+                throw new RequestFailure("invalid_request", "The C has no struct, union, enum or typedef in it");
+            DataType added = types.addDataType(parsed, DataTypeConflictHandler.REPLACE_HANDLER);
+            CodeUnit unit = null;
+            if (address != null) {
+                if (added.getLength() <= 0)
+                    throw new RequestFailure("invalid_request", added.getName() + " has no fixed size, so it can't be placed at an address");
+                clearSpan(address, added.getLength());
+                currentProgram.getListing().createData(address, added);
+                unit = currentProgram.getListing().getCodeUnitContaining(address);
+            }
+            JsonObject result = new JsonObject();
+            result.addProperty("name", added.getName());
+            result.addProperty("size", added.getLength());
+            result.addProperty("address", address == null ? null : canonicalAddress(address));
+            result.addProperty("unit", unit == null ? null : renderCodeUnit(unit));
+            commit = true;
+            return result;
+        }
+        catch (CodeUnitInsertionException exception) {
+            throw new RequestFailure("invalid_request", "Could not place the type at " + (address == null ? "" : canonicalAddress(address)) + ": " + safeMessage(exception));
+        }
+        finally {
+            currentProgram.endTransaction(transaction, commit);
+            invalidateListingCaches();
+        }
     }
 
     // Renames and comments never mutate DefinedData string literals, so keep stringInventory intact.

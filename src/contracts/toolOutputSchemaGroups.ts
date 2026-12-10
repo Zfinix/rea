@@ -54,6 +54,7 @@ import {
 import { liveBinaryTargetSummaryVariants } from "../domain/liveBinaryTargetSummary.js";
 import { nativeFunctionAnnotationsSchema } from "../domain/native/nativeFunctionAnnotations.js";
 import { nativeCodeTypeResultSchema } from "../domain/native/nativeCodeType.js";
+import { nativeCTypeResultSchema } from "../domain/native/nativeCType.js";
 import { nativeLoadImageSchema } from "../domain/native/nativeLoadImage.js";
 import { nativeUiResultSchema } from "../domain/native/nativeUiObservation.js";
 import { windowsProcessSamplingResultSchema } from "../domain/native/windowsProcessSampling.js";
@@ -173,6 +174,7 @@ export const officialOutputSchemas = {
   ),
   define_native_data_types: evidenceResultOf(nativeDataTypeDefinitionsSchema),
   set_code_type: evidenceResultOf(nativeCodeTypeResultSchema),
+  define_c_type: evidenceResultOf(nativeCTypeResultSchema),
   inspect_native_data_type: evidenceResultOf(nativeDataTypeSchema),
   inspect_native_instruction: evidenceResultOf(nativeInstructionSchema),
   resolve_native_call_targets: evidenceResultOf(nativeCallTargetsSchema),
