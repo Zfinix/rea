@@ -169,6 +169,9 @@ export const parseConfig = (
     ...(env.REA_GHIDRA_CHECKPOINT_DIR === undefined
       ? {}
       : { ghidraCheckpointDirectory: env.REA_GHIDRA_CHECKPOINT_DIR }),
+    ...(env.REA_GHIDRA_ANALYSIS_CACHE === undefined
+      ? {}
+      : { ghidraAnalysisCache: env.REA_GHIDRA_ANALYSIS_CACHE }),
     ghidraCheckpointSaveWait: parseGhidraCheckpointSaveWait(
       environment.REA_GHIDRA_CHECKPOINT_SAVE_WAIT_MS,
     ),
