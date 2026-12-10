@@ -201,6 +201,7 @@ const hopperAndGhidraBridgeOperations = [
   "search_instructions",
   "annotate_native_function",
   "define_native_data_types",
+  "set_code_type",
   "inspect_native_data_type",
   "inspect_native_instruction",
   "resolve_native_call_targets",

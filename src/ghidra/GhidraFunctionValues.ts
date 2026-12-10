@@ -20,6 +20,10 @@ import {
   NATIVE_DATA_TYPE_SELECTOR_RULE,
 } from "../domain/native/nativeDataType.js";
 import {
+  nativeCodeTypeResultSchema,
+  nativeCodeTypeSchema,
+} from "../domain/native/nativeCodeType.js";
+import {
   nativeInstructionSchema,
   nativeCallTargetsSchema,
 } from "../domain/native/nativeInstruction.js";
@@ -82,6 +86,13 @@ const directProcedure = { document, procedure };
 const inputSchemas = {
   annotate_native_function: nativeFunctionAnnotationsInputSchema,
   define_native_data_types: nativeDataTypeDefinitionsInputSchema,
+  set_code_type: z
+    .object({
+      document,
+      address: ghidraInputAddressSchema,
+      type: nativeCodeTypeSchema,
+    })
+    .strict(),
   inspect_native_data_type: z
     .object({
       document,
@@ -383,6 +394,10 @@ const resultSchemas = {
   read_function_instructions: ghidraFunctionInstructionWindow,
   inspect_native_instruction: ghidraInstruction,
   define_native_data_types: nativeDataTypeDefinitionsSchema,
+  set_code_type: nativeCodeTypeResultSchema.extend({
+    address: nativeAddressObservationSchema,
+    function: nativeAddressObservationSchema.nullable(),
+  }),
   inspect_native_data_type: nativeDataTypeSchema,
   resolve_native_call_targets: nativeCallTargetsSchema,
   procedure_references: procedureReferences,

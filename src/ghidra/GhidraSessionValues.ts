@@ -30,6 +30,7 @@ export const GHIDRA_SESSION_CAPABILITIES = [
 export const GHIDRA_MUTATING_OPERATIONS: ReadonlySet<string> = new Set([
   "annotate_native_function",
   "define_native_data_types",
+  "set_code_type",
   ...GHIDRA_NAMING_OPERATIONS,
 ]);
 

@@ -205,7 +205,8 @@ const handleRequest = (socket, server, request, state) => {
     // hang mode never answers one and never applies it.
     if (
       request.method === "annotate_native_function" ||
-      request.method === "define_native_data_types"
+      request.method === "define_native_data_types" ||
+      request.method === "set_code_type"
     ) {
       if (state.mode === "checkpoint_hang_edit") return;
       state.checkpointDirty = true;

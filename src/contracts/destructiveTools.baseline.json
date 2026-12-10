@@ -31,6 +31,7 @@
   "set_address_name",
   "set_addresses_names",
   "set_bookmark",
+  "set_code_type",
   "set_comment",
   "set_inline_comment",
   "start_adb_activity",

@@ -72,6 +72,8 @@ import com.google.gson.stream.JsonWriter;
 import ghidra.app.cmd.function.ApplyFunctionSignatureCmd;
 import ghidra.app.cmd.function.FunctionRenameOption;
 import ghidra.app.util.cparser.C.CParser;
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.util.headless.HeadlessScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
@@ -99,6 +101,12 @@ import ghidra.program.model.block.CodeBlockReferenceIterator;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.model.data.CategoryPath;
 import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.AbstractIntegerDataType;
+import ghidra.program.model.data.ByteDataType;
+import ghidra.program.model.data.WordDataType;
+import ghidra.program.model.data.DWordDataType;
+import ghidra.program.model.data.QWordDataType;
+import ghidra.program.model.data.TerminatedStringDataType;
 import ghidra.program.model.data.DataTypeConflictHandler;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.FunctionDefinitionDataType;
@@ -118,6 +126,10 @@ import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.listing.FunctionSignature;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.CodeUnit;
+import ghidra.program.model.listing.CodeUnitIterator;
+import ghidra.program.model.mem.MemoryAccessException;
+import ghidra.program.model.util.CodeUnitInsertionException;
 import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Variable;
@@ -195,6 +207,7 @@ public final class ReaGhidraBridge extends HeadlessScript {
         "read_binary_inventory_summary",
         "annotate_native_function",
         "define_native_data_types",
+        "set_code_type",
         "set_address_name",
         "set_addresses_names",
         "inspect_native_load_image",
@@ -769,6 +782,7 @@ public final class ReaGhidraBridge extends HeadlessScript {
             case "set_addresses_names" -> setAddressesNames(request.params);
             case "annotate_native_function" -> annotateNativeFunction(request.params);
             case "define_native_data_types" -> defineNativeDataTypes(request.params);
+            case "set_code_type" -> setCodeType(request.params);
             default -> throw new RequestFailure(
                 "method_unavailable",
                 "Bridge method is unavailable"
@@ -778,7 +792,8 @@ public final class ReaGhidraBridge extends HeadlessScript {
 
     private static boolean isMutatingOperation(String method) {
         return method.equals("annotate_native_function") || method.equals("define_native_data_types") ||
-            method.equals("set_address_name") || method.equals("set_addresses_names");
+            method.equals("set_address_name") || method.equals("set_addresses_names") ||
+            method.equals("set_code_type");
     }
 
     /** Internal lifecycle request: the destination is inside this owned runtime. */
@@ -1950,8 +1965,15 @@ public final class ReaGhidraBridge extends HeadlessScript {
         requireDocument(params);
         Function function = resolveProcedure(requireString(params, "procedure"));
         InstructionScan scan = scanInstructions(function, Integer.MAX_VALUE);
+        List<String> lines = new ArrayList<>();
+        CodeUnitIterator units = currentProgram.getListing().getCodeUnits(function.getBody(), true);
+        while (units.hasNext()) {
+            monitor.checkCancelled();
+            CodeUnit unit = units.next();
+            lines.add(canonicalAddress(unit.getMinAddress()) + ": " + renderCodeUnit(unit));
+        }
         return functionObservation(
-            GSON.toJsonTree(renderAssembly(scan.instructions)),
+            GSON.toJsonTree(String.join("\n", lines)),
             functionBoundaryLimitations(function, scan.instructions)
         );
     }
@@ -2405,6 +2427,148 @@ public final class ReaGhidraBridge extends HeadlessScript {
             result.add(canonicalAddress(source));
         }
         return result;
+    }
+
+    private static final List<String> CODE_TYPES = List.of(
+        "code", "procedure", "data", "byte", "word", "dword", "qword", "cstring", "undefined"
+    );
+    private static final int MAX_CSTRING_BYTES = 4096;
+
+    /** Listing edits can add or remove functions and strings, so every inventory is rebuilt. */
+    private void invalidateListingCaches() {
+        invalidateSymbolAndDecompilerCaches();
+        stringInventory = null;
+    }
+
+    /** Hopper-style Modify > Code / Procedure / Data / C string / Undefined at one address. */
+    private JsonObject setCodeType(JsonObject params) throws Exception {
+        requireKeys(params, Set.of("document", "address", "type"));
+        requireDocument(params);
+        Address address = requireAddress(params, "address");
+        String type = requireString(params, "type");
+        if (!CODE_TYPES.contains(type))
+            throw new RequestFailure("invalid_request", "Unknown code type: " + type);
+        if (!currentProgram.getMemory().contains(address))
+            throw new RequestFailure("invalid_request", "Address is not mapped: " + canonicalAddress(address));
+        Listing listing = currentProgram.getListing();
+        int transaction = currentProgram.startTransaction("REA code type");
+        boolean commit = false;
+        try {
+            String applied = switch (type) {
+                case "undefined" -> {
+                    clearUnitContaining(address);
+                    if (currentProgram.getFunctionManager().getFunctionAt(address) != null)
+                        currentProgram.getFunctionManager().removeFunction(address);
+                    yield type;
+                }
+                case "code" -> {
+                    disassembleAt(address);
+                    yield type;
+                }
+                case "procedure" -> {
+                    if (currentProgram.getFunctionManager().getFunctionAt(address) == null) {
+                        if (listing.getInstructionAt(address) == null) disassembleAt(address);
+                        new CreateFunctionCmd(address).applyTo(currentProgram, monitor);
+                        if (currentProgram.getFunctionManager().getFunctionAt(address) == null)
+                            throw new RequestFailure("invalid_request", "Could not create a procedure at " + canonicalAddress(address));
+                    }
+                    yield type;
+                }
+                case "data" -> defineData(address, nextDataSize(address));
+                case "cstring" -> {
+                    defineCString(address);
+                    yield type;
+                }
+                default -> defineData(address, type);
+            };
+            CodeUnit unit = listing.getCodeUnitContaining(address);
+            Function function = currentProgram.getFunctionManager().getFunctionContaining(address);
+            JsonObject result = new JsonObject();
+            result.addProperty("address", canonicalAddress(address));
+            result.addProperty("type", applied);
+            result.addProperty("unit", unit == null ? null : renderCodeUnit(unit));
+            result.addProperty("function", function == null ? null : canonicalAddress(function.getEntryPoint()));
+            commit = true;
+            return result;
+        }
+        catch (CodeUnitInsertionException exception) {
+            throw new RequestFailure("invalid_request", "Could not change the code type at " + canonicalAddress(address) + ": " + safeMessage(exception));
+        }
+        finally {
+            currentProgram.endTransaction(transaction, commit);
+            invalidateListingCaches();
+        }
+    }
+
+    private void clearUnitContaining(Address address) {
+        CodeUnit unit = currentProgram.getListing().getCodeUnitContaining(address);
+        if (unit != null)
+            currentProgram.getListing().clearCodeUnits(unit.getMinAddress(), unit.getMaxAddress(), false);
+    }
+
+    private void clearSpan(Address start, int length) {
+        Address end;
+        try {
+            end = start.addNoWrap(length - 1L);
+        }
+        catch (ghidra.program.model.address.AddressOverflowException exception) {
+            throw new RequestFailure("invalid_request", "Not enough bytes at " + canonicalAddress(start));
+        }
+        if (!currentProgram.getMemory().contains(start, end))
+            throw new RequestFailure("invalid_request", "Not enough mapped bytes at " + canonicalAddress(start));
+        CodeUnit first = currentProgram.getListing().getCodeUnitContaining(start);
+        currentProgram.getListing().clearCodeUnits(first == null ? start : first.getMinAddress(), end, false);
+    }
+
+    private void disassembleAt(Address address) {
+        Listing listing = currentProgram.getListing();
+        if (listing.getInstructionAt(address) != null) return;
+        clearUnitContaining(address);
+        DisassembleCommand command = new DisassembleCommand(address, null, true);
+        command.enableCodeAnalysis(false);
+        command.applyTo(currentProgram, monitor);
+        if (listing.getInstructionAt(address) == null)
+            throw new RequestFailure("invalid_request", "Could not disassemble at " + canonicalAddress(address));
+    }
+
+    private String nextDataSize(Address address) {
+        Data data = currentProgram.getListing().getDefinedDataAt(address);
+        if (data == null || !(data.getDataType() instanceof AbstractIntegerDataType)) return "byte";
+        return switch (data.getLength()) {
+            case 1 -> "word";
+            case 2 -> "dword";
+            case 4 -> "qword";
+            default -> "byte";
+        };
+    }
+
+    private String defineData(Address address, String size) throws CodeUnitInsertionException {
+        DataType dataType = switch (size) {
+            case "byte" -> ByteDataType.dataType;
+            case "word" -> WordDataType.dataType;
+            case "dword" -> DWordDataType.dataType;
+            case "qword" -> QWordDataType.dataType;
+            default -> throw new RequestFailure("invalid_request", "Unknown data size: " + size);
+        };
+        clearSpan(address, dataType.getLength());
+        currentProgram.getListing().createData(address, dataType);
+        return size;
+    }
+
+    private void defineCString(Address address) throws CodeUnitInsertionException {
+        int length = 0;
+        try {
+            while (currentProgram.getMemory().getByte(address.addNoWrap(length)) != 0) {
+                length++;
+                if (length >= MAX_CSTRING_BYTES)
+                    throw new RequestFailure("invalid_request", "No string terminator within " + MAX_CSTRING_BYTES + " bytes of " + canonicalAddress(address));
+            }
+        }
+        catch (MemoryAccessException | ghidra.program.model.address.AddressOverflowException exception) {
+            throw new RequestFailure("invalid_request", "No readable string terminator after " + canonicalAddress(address));
+        }
+        clearSpan(address, length + 1);
+        currentProgram.getListing().createData(address, TerminatedStringDataType.dataType, length + 1);
     }
 
     // Renames and comments never mutate DefinedData string literals, so keep stringInventory intact.
@@ -7378,8 +7542,34 @@ public final class ReaGhidraBridge extends HeadlessScript {
         return new TerminalCall(limitation.toString(), inferred);
     }
 
-    private static String renderAssembly(List<Instruction> instructions) {
-        return String.join("\n", renderAssemblyLines(instructions));
+    private static String renderCodeUnit(CodeUnit unit) {
+        if (unit instanceof Instruction instruction) return renderInstruction(instruction);
+        Data data = (Data) unit;
+        if (!data.isDefined()) {
+            try {
+                return String.format("?? 0x%02x", data.getByte(0) & 0xff);
+            }
+            catch (MemoryAccessException exception) {
+                return "?? ??";
+            }
+        }
+        if (data.hasStringValue()) return "ds " + data.getDefaultValueRepresentation();
+        int length = data.getLength();
+        String directive = switch (length) {
+            case 1 -> "db";
+            case 2 -> "dw";
+            case 4 -> "dd";
+            case 8 -> "dq";
+            default -> null;
+        };
+        Object value = data.getValue();
+        if (directive != null && value instanceof Scalar scalar)
+            return directive + " 0x" + String.format("%0" + (length * 2) + "x", scalar.getUnsignedValue());
+        if (directive != null && value instanceof Address target)
+            return directive + " " + canonicalAddress(target);
+        String representation = data.getDefaultValueRepresentation();
+        String name = directive != null ? directive : data.getDataType().getDisplayName();
+        return representation == null || representation.isEmpty() ? name : name + " " + representation;
     }
 
     private static List<String> renderAssemblyLines(List<Instruction> instructions) {

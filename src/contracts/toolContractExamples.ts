@@ -26,6 +26,7 @@ export const TOOL_EXAMPLE_OVERRIDES: Readonly<
   define_native_data_types: {
     declarations: "struct session { int id; struct session *next; };",
   },
+  set_code_type: { address: "0x1000", type: "data" },
   inspect_native_instruction: { address: "0x1000" },
   resolve_native_call_targets: { address: "0x1000" },
   read_function_instructions: { procedure: "main" },

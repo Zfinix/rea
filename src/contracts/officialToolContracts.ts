@@ -27,6 +27,7 @@ import {
   NATIVE_DATA_TYPE_SELECTOR_RULE,
 } from "../domain/native/nativeDataType.js";
 import { nativeInstructionInputSchema } from "../domain/native/nativeInstruction.js";
+import { nativeCodeTypeSchema } from "../domain/native/nativeCodeType.js";
 import { functionInstructionInputSchema } from "./functionInstructionContract.js";
 import { HOPPER_MEMORY_TOOL_DEFINITIONS } from "./hopperMemoryContracts.js";
 import { nativeSearchInput } from "../domain/native/nativeSearch.js";
@@ -110,6 +111,18 @@ export const OFFICIAL_TOOL_CONTRACTS = [
     }),
     "Add caller-authored C struct, union, enum and typedef definitions to the analysis database, e.g. declarations `struct session { int id; struct session *next; };`, so annotate_native_function signatures can use them. All are stored or none; a name the database already holds is refused, never replaced. Returns each type's id for inspect_native_data_type, which reports source caller-defined. Changes analysis metadata, never executable bytes; persistence follows annotate_native_function. Windows P0 and providers without this capability are unsupported.",
     nativeDataTypeDefinitionsInputSchema,
+  ),
+  official(
+    "set_code_type",
+    toolEffects({
+      mutatesTarget: true,
+      mutatesSession: true,
+      launchesProcess: true,
+      writesFilesystem: true,
+      mayDiscardData: true,
+    }),
+    "Change how one mapped hexadecimal address is listed: code disassembles there, procedure also creates a function (no-op when one already begins there), data defines an integer that steps byte, word, dword, qword on repeat, byte/word/dword/qword define exactly that size, cstring defines a NUL-terminated string, and undefined clears the unit and removes a function that begins there. Returns the resolved type, the unit now at the address, and its containing function entry. Changes analysis metadata, never executable bytes; persistence follows annotate_native_function. Windows P0 and providers without this capability are unsupported.",
+    z.object({ address, type: nativeCodeTypeSchema, document }),
   ),
   official(
     "inspect_native_load_image",
